@@ -8,7 +8,8 @@
 #
 # Without arguments on an unconfigured machine, it asks for an invite on the terminal.
 # Environment: SKILLHUB_VERSION (tag, default latest), SKILLHUB_INSTALL_DIR (default ~/.local/bin),
-#              SKILLHUB_REPO (owner/name), SKILLHUB_NO_SERVICE=1 (do not install background services).
+#              SKILLHUB_REPO (owner/name), SKILLHUB_NO_SERVICE=1 (do not install background services),
+#              SKILLHUB_BINARY (install this local file instead of downloading; used by CI).
 set -eu
 
 repo=${SKILLHUB_REPO:-Danielw412/skill-hub}
@@ -50,12 +51,17 @@ sha256() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
-say "Downloading $asset ($tag)..."
-fetch "$base/$asset" "$tmp/$asset"
-fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
-want=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1 }' "$tmp/SHA256SUMS")
-[ -n "$want" ] || die "no checksum for $asset in the release"
-[ "$(sha256 "$tmp/$asset")" = "$want" ] || die "checksum mismatch for $asset; nothing was installed"
+if [ -n "${SKILLHUB_BINARY:-}" ]; then
+  say "Using local binary $SKILLHUB_BINARY"
+  cp "$SKILLHUB_BINARY" "$tmp/$asset"
+else
+  say "Downloading $asset ($tag)..."
+  fetch "$base/$asset" "$tmp/$asset"
+  fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
+  want=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1 }' "$tmp/SHA256SUMS")
+  [ -n "$want" ] || die "no checksum for $asset in the release"
+  [ "$(sha256 "$tmp/$asset")" = "$want" ] || die "checksum mismatch for $asset; nothing was installed"
+fi
 
 mkdir -p "$dir"
 install -m 0755 "$tmp/$asset" "$dir/.skillhub.new"

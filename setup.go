@@ -70,7 +70,7 @@ func decodeInvite(s string) (invite, error) {
 	var v invite
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, invitePrefix) || len(s) > 4096 {
-		return v, fail(400, "not a SkillHub invite (expected skh1_…); run `skillhub invite` on the registry host")
+		return v, fail(400, "not a SkillHub invite (expected skh1_...); run `skillhub invite` on the registry host")
 	}
 	b, e := base64.RawURLEncoding.DecodeString(s[len(invitePrefix):])
 	if e == nil {
@@ -222,7 +222,7 @@ func (j joined) Text() string {
 	for _, c := range j.Conflicts {
 		b.WriteString("Left untouched (not managed by SkillHub): " + c + "\n")
 	}
-	b.WriteString("\nTry it: ask your agent \"$skill-creator Create a skill that …\"\n")
+	b.WriteString("\nTry it: ask your agent \"$skill-creator Create a skill that ...\"\n")
 	return b.String()
 }
 

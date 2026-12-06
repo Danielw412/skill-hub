@@ -47,3 +47,60 @@ jobs:
         with:
           name: skillhub-binaries
           path: dist/
+  installer-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Install and join a local registry with install.sh
+        run: |
+          set -eu
+          go build -o "$RUNNER_TEMP/skillhub-test" .
+          b="$RUNNER_TEMP/skillhub-test"
+          "$b" --home "$RUNNER_TEMP/srv" setup --no-service --no-tailscale --port 18731 --url http://127.0.0.1:18731
+          "$b" --home "$RUNNER_TEMP/srv" serve & sleep 2
+          code=$("$b" --home "$RUNNER_TEMP/srv" --json invite --write | jq -r '.invites[0].code')
+          SKILLHUB_BINARY="$b" SKILLHUB_NO_SERVICE=1 sh scripts/install.sh "$code"
+          test -L "$HOME/.claude/skills/skill-creator"
+          "$HOME/.local/bin/skillhub" doctor
+          # A second run without an invite is an upgrade.
+          SKILLHUB_BINARY="$b" SKILLHUB_NO_SERVICE=1 sh scripts/install.sh
+  installer-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go build -o "$env:RUNNER_TEMP\skillhub-test.exe" .
+        shell: pwsh
+      - name: Install and join a local registry with install.ps1 (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = "$env:RUNNER_TEMP\skillhub-test.exe"
+          $srv = "$env:RUNNER_TEMP\srv"
+          & $b --home $srv setup --no-service --no-tailscale --port 18731 --url http://127.0.0.1:18731
+          if ($LASTEXITCODE) { throw "setup failed" }
+          $server = Start-Process $b -ArgumentList '--home', $srv, 'serve' -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $env:SKILLHUB_INVITE = (& $b --home $srv --json invite --write | ConvertFrom-Json).invites[0].code
+          $env:SKILLHUB_BINARY = $b
+          # Same invocation style as the documented one-liner.
+          Get-Content -Raw scripts\install.ps1 | Invoke-Expression
+          $sh = "$env:LOCALAPPDATA\Programs\skillhub\skillhub.exe"
+          $link = Get-Item -Force "$env:USERPROFILE\.claude\skills\skill-creator"
+          if ($link.LinkType -ne 'Junction') { throw "expected a junction, got '$($link.LinkType)'" }
+          $ok = $false
+          for ($i = 0; $i -lt 50 -and -not $ok; $i++) { $ok = (& $sh --json status | ConvertFrom-Json).daemon_running; if (-not $ok) { Start-Sleep -Milliseconds 200 } }
+          if (-not $ok) { throw "daemon did not start" }
+          # A second run without an invite is an upgrade: it must replace the running binary and restart the daemon.
+          Get-Content -Raw scripts\install.ps1 | Invoke-Expression
+          $ok = $false
+          for ($i = 0; $i -lt 50 -and -not $ok; $i++) { $ok = (& $sh --json status | ConvertFrom-Json).daemon_running; if (-not $ok) { Start-Sleep -Milliseconds 200 } }
+          if (-not $ok) { throw "daemon did not restart after upgrade" }
+          & $sh doctor
+          if ($LASTEXITCODE) { throw "doctor failed" }
+          Get-Process skillhub -ErrorAction SilentlyContinue | Stop-Process -Force
