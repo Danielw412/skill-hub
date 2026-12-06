@@ -88,7 +88,10 @@ func (c Config) token(write bool) (string, error) {
 			return v, nil
 		}
 	}
-	return "", fmt.Errorf("missing credential: set %s or initialize tokens.json", key)
+	if write {
+		return "", fail(403, "this machine has no publish token (it joined with a read-only invite); run `skillhub join` with a publisher invite")
+	}
+	return "", fail(401, fmt.Sprintf("missing credential: set %s or run `skillhub join`", key))
 }
 func validURL(raw string) error {
 	u, e := url.Parse(raw)

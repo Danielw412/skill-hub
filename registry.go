@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,8 +19,12 @@ import (
 	"time"
 )
 
-//go:embed builtin/skill-creator/SKILL.md
-var creator []byte
+// The bundled skill-creator, seeded into every registry and kept current while unmodified.
+//
+//go:embed builtin/skill-creator
+var builtinFS embed.FS
+
+const builtinName = "skill-creator"
 
 type Version struct {
 	Name        string    `json:"name"`
@@ -36,6 +42,8 @@ type Manifest struct {
 type catalog struct {
 	Revision uint64               `json:"revision"`
 	History  map[string][]Version `json:"history"`
+	// Builtin is the archive hash of the bundled skill-creator this registry last installed.
+	Builtin string `json:"builtin,omitempty"`
 }
 type credentials struct {
 	Read  string `json:"read"`
@@ -63,27 +71,80 @@ func openRegistry(dir string, keys credentials) (*registry, error) {
 	p := filepath.Join(dir, "registry.json")
 	if e = readJSON(p, &r.data); os.IsNotExist(e) {
 		r.data.History = map[string][]Version{}
-		var tmp string
-		tmp, e = os.MkdirTemp(dir, ".seed-")
-		if e == nil {
-			defer os.RemoveAll(tmp)
-			e = os.WriteFile(filepath.Join(tmp, "SKILL.md"), creator, 0600)
-		}
-		if e == nil {
-			var b []byte
-			b, e = pack(tmp, false)
-			if e == nil {
-				_, e = r.publish("skill-creator", 0, b)
-			}
-		}
+		e = nil
 	} else if e == nil && (r.data.History == nil || r.data.Revision == 0) {
 		e = errors.New("invalid registry file")
+	}
+	if e == nil {
+		e = r.refreshBuiltin()
 	}
 	if e != nil {
 		unlock()
 		return nil, e
 	}
 	return r, nil
+}
+
+// builtinArchive packs the embedded skill-creator exactly as a client would pack a draft.
+// Packing is deterministic, so the same bundled content always has the same hash.
+func builtinArchive(scratch string) ([]byte, error) {
+	tmp, e := os.MkdirTemp(scratch, ".seed-")
+	if e != nil {
+		return nil, e
+	}
+	defer os.RemoveAll(tmp)
+	root := "builtin/" + builtinName
+	e = fs.WalkDir(builtinFS, root, func(p string, d fs.DirEntry, e error) error {
+		if e != nil || p == root {
+			return e
+		}
+		dst := filepath.Join(tmp, filepath.FromSlash(strings.TrimPrefix(p, root+"/")))
+		if d.IsDir() {
+			return os.Mkdir(dst, 0700)
+		}
+		b, e := builtinFS.ReadFile(p)
+		if e == nil {
+			e = os.WriteFile(dst, b, 0600)
+		}
+		return e
+	})
+	if e != nil {
+		return nil, e
+	}
+	return pack(tmp, false)
+}
+
+// refreshBuiltin seeds the bundled skill-creator into a new registry, and replaces it with
+// the version bundled in this binary while nobody has edited it. A creator someone
+// published or rolled back is theirs and is never overwritten.
+func (r *registry) refreshBuiltin() error {
+	b, e := builtinArchive(r.dir)
+	if e != nil {
+		return fmt.Errorf("bundled skill-creator: %w", e)
+	}
+	want := digest(b)
+	h := r.data.History[builtinName]
+	var base uint64
+	if len(h) > 0 {
+		head := h[len(h)-1]
+		// Registries created before the hash was recorded have only the seeded version.
+		untouched := head.Hash == r.data.Builtin || (r.data.Builtin == "" && len(h) == 1)
+		if !untouched || head.Hash == want {
+			return nil
+		}
+		base = head.Revision
+	}
+	old := r.data.Builtin
+	r.data.Builtin = want
+	v, e := r.publish(builtinName, base, b)
+	if e != nil {
+		r.data.Builtin = old
+		return fmt.Errorf("install bundled skill-creator: %w", e)
+	}
+	if base != 0 {
+		log.Printf("updated the bundled skill-creator to revision %d", v.Revision)
+	}
+	return nil
 }
 func (r *registry) head(n string) Version {
 	h := r.data.History[n]
@@ -171,7 +232,7 @@ func (r *registry) mutate(n string, base, restore uint64) (Version, error) {
 	if head.Revision == 0 || head.Deleted {
 		return Version{}, fail(404, "skill not found")
 	}
-	if n == "skill-creator" {
+	if n == builtinName {
 		return Version{}, fail(409, "the bundled creator must remain available")
 	}
 	return r.commit(Version{Name: n, Deleted: true})

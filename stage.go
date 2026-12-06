@@ -20,6 +20,9 @@ import (
 type draft struct {
 	Path string `json:"path"`
 	Base uint64 `json:"base"`
+	// Unpublished reports, for an existing draft, whether it differs from the installed
+	// copy of its base revision. It is omitted when that copy is not available to compare.
+	Unpublished *bool `json:"unpublished,omitempty"`
 }
 
 func (c Config) draft(n string) (draft, error) {
@@ -51,7 +54,7 @@ func (c Config) newDraft(n string, base uint64, fill func(string) error) (draft,
 	if e == nil {
 		e = moveNew(tmp, dst)
 	}
-	return draft{filepath.Join(dst, n), base}, e
+	return draft{Path: filepath.Join(dst, n), Base: base}, e
 }
 func (c Config) create(n, desc string) (draft, error) {
 	b, e := yaml.Marshal(metadata{Name: n, Description: desc})
@@ -66,7 +69,11 @@ func (c Config) create(n, desc string) (draft, error) {
 }
 func (c Config) edit(ctx context.Context, n string) (draft, error) {
 	if exists(c.file("staging", n)) {
-		return c.draft(n)
+		d, e := c.draft(n)
+		if e == nil {
+			d.Unpublished = c.draftChanged(n, d)
+		}
+		return d, e
 	}
 	m, e := c.remote(ctx)
 	if e != nil {
@@ -81,6 +88,25 @@ func (c Config) edit(ctx context.Context, n string) (draft, error) {
 		return draft{}, e
 	}
 	return c.stageArchive(n, v.Revision, b)
+}
+
+// draftChanged compares a draft with the cached copy of its base revision.
+func (c Config) draftChanged(n string, d draft) *bool {
+	m, e := c.local()
+	v := m.Skills[n]
+	if e != nil || v.Revision != d.Base || v.Hash == "" {
+		return nil
+	}
+	a, e := fingerprint(d.Path, false)
+	if e != nil {
+		return nil
+	}
+	b, e := fingerprint(c.object(v), false)
+	if e != nil {
+		return nil
+	}
+	changed := a != b
+	return &changed
 }
 func (c Config) stageArchive(name string, base uint64, b []byte) (draft, error) {
 	return c.newDraft(name, base, func(dir string) error {

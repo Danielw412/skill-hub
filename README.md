@@ -25,7 +25,7 @@ SkillHub is a small, self-hosted registry and sync daemon for [Agent Skills](htt
 - **Works offline.** Installed skills stay in a local content-addressed cache. A failed sync or an offline server never removes them.
 - **Safe provider integration.** SkillHub uses per-skill symlinks on Linux and directory junctions on Windows, with a copy fallback. An ownership ledger ensures it changes only entries it created. It leaves your existing skills alone.
 - **Versioned and conflict-safe.** Every change is an immutable revision. Writes need a version precondition, so concurrent edits are rejected rather than lost. History, rollback and deletion are built in.
-- **Agent-friendly CLI.** Every command can run noninteractively, emit JSON and return a meaningful exit code. The bundled `skill-creator` skill teaches agents to author and publish skills.
+- **Agent-friendly CLI.** Every command can run noninteractively, emit JSON and return a meaningful exit code. The bundled `skill-creator` skill, adapted from OpenAI's, teaches any agent to design, validate and publish well-structured skills. Registries keep it current automatically unless you have customized it.
 - **Lightweight.** In a measured idle sample, the registry and one daemon used about 17 MiB of combined RSS and no measurable CPU. Keepalives used about 36 bytes per minute. See [the verification record](docs/verification.md).
 
 ## Quick start
@@ -137,4 +137,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except for the bundled skill in [`builtin/skill-creator/`](builtin/skill-creator), which is adapted from OpenAI's skill-creator and distributed under the [Apache License 2.0](builtin/skill-creator/LICENSE.txt).

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SkillHub Skill Creator"
+  short_description: "Create and publish skills to all your machines"
+  default_prompt: "Use $skill-creator to create a skill that "

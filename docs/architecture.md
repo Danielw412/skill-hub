@@ -40,7 +40,7 @@ A commit holds a single mutex and runs in this order:
 4. Increment the global revision, append the version and atomically replace `registry.json` with a temporary file, fsync and rename.
 5. Wake every SSE subscriber.
 
-If the catalog write fails, the in-memory change is rolled back. A process lock prevents two servers from using the same directory. A new registry seeds itself with the bundled `skill-creator` as revision 1. That skill can be revised and rolled back but not deleted.
+If the catalog write fails, the in-memory change is rolled back. A process lock prevents two servers from using the same directory. A new registry seeds itself with the bundled `skill-creator`, the whole `builtin/skill-creator/` directory embedded in the binary, and records the archive hash in the catalog. Packing is deterministic, so the same bundled content always has the same hash. At startup, if the registry's current `skill-creator` is still the version SkillHub last installed, and this binary bundles different content, the registry publishes the new version as an ordinary revision. If anyone has published or rolled back `skill-creator` themselves, it is left alone. The skill can be revised and rolled back but not deleted.
 
 Deletion appends a *tombstone*, which is a version with `deleted: true` and no hash. Rollback appends a new version that points at an older blob. Both advance the global revision like any publish.
 

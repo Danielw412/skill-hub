@@ -4,6 +4,24 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Changed
+
+- The bundled `skill-creator` is now a full skill adapted from OpenAI's skill-creator (Apache License 2.0). It covers answering questions about skills, design principles, frontmatter rules, progressive disclosure, workflow and output patterns, portable scripts, importing, conflicts, and a CLI guide. Codex shows it as "SkillHub Skill Creator".
+- Registries upgrade the bundled `skill-creator` automatically when it has not been customized. Edited versions are never overwritten.
+- `publish`, `delete` and `rollback` apply the change to the local machine immediately. `publish` reports this as `installed_here`.
+- Publishing a draft from a read-only machine now exits 3 (not authorized), with a hint to rejoin with a publisher invite.
+
+### Added
+
+- `search QUERY --remote` searches the whole registry.
+- With `--json`, `skillhub edit` reports `unpublished` for an existing draft, saying whether it differs from the published version it is based on.
+
+### Fixed
+
+- Packing and copy fingerprints ignore `__pycache__`, `*.pyc`, `.DS_Store`, `Thumbs.db` and `desktop.ini`. Testing a script no longer leaks caches into a published skill, and running a script inside a copy-mode installation no longer blocks its updates.
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed
@@ -39,6 +57,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Noninteractive CLI with JSON output and stable exit codes. It includes staging, validation, publishing, local and Git import, search, read, history, rollback, sync, status, doctor and service installation.
 - Bundled provider-agnostic `skill-creator` skill.
 
-[Unreleased]: https://github.com/Danielw412/skill-hub/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Danielw412/skill-hub/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Danielw412/skill-hub/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Danielw412/skill-hub/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Danielw412/skill-hub/releases/tag/v0.1.0

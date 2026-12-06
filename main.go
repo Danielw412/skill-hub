@@ -61,7 +61,7 @@ rebase NAME CURRENT_REV          Acknowledge a reconciled draft's new base
 import DIRECTORY                 Stage a local skill
 import HTTPS_GIT_URL [SUBDIR]    Stage a skill from a repository's default branch
 list [--remote]                  Show installed or published skills
-search QUERY                     Search installed names and descriptions
+search QUERY [--remote]          Search installed (or published) names and descriptions
 read NAME [REV]                  Read a cached skill or a historical version
 history NAME                     List versions including deletions
 delete NAME CURRENT_REV          Delete using a version precondition
@@ -121,6 +121,25 @@ func serve(ctx context.Context, c Config) error {
 		return nil
 	}
 	return e
+}
+
+// published is a new version plus whether this machine already installed it.
+type published struct {
+	Version
+	Local string `json:"installed_here"`
+}
+
+// syncAfterChange applies a registry change to this machine right away, so the
+// publisher does not depend on its own daemon. Failure leaves the daemon to catch up.
+func (c Config) syncAfterChange(ctx context.Context) string {
+	r, e := c.sync(ctx)
+	switch {
+	case e != nil:
+		return "no: " + e.Error()
+	case len(r.Conflicts) > 0:
+		return "yes, with provider conflicts: " + strings.Join(r.Conflicts, "; ")
+	}
+	return "yes"
 }
 
 type reading struct {
@@ -288,7 +307,7 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		return nil, fmt.Errorf("load config (run init first): %w", e)
 	}
 	// Validate arity and names before constructing filesystem or API paths.
-	arities := map[string][2]int{"serve": {0, 0}, "daemon": {0, 0}, "sync": {0, 0}, "status": {0, 0}, "doctor": {0, 0}, "create": {2, 2}, "edit": {1, 1}, "publish": {1, 1}, "validate": {1, 1}, "list": {0, 1}, "search": {1, 1}, "read": {1, 2}, "history": {1, 1}, "delete": {2, 2}, "rollback": {3, 3}, "rebase": {2, 2}, "import": {1, 2}, "add": {2, 3}, "install-service": {1, 1}, "invite": {0, 3}}
+	arities := map[string][2]int{"serve": {0, 0}, "daemon": {0, 0}, "sync": {0, 0}, "status": {0, 0}, "doctor": {0, 0}, "create": {2, 2}, "edit": {1, 1}, "publish": {1, 1}, "validate": {1, 1}, "list": {0, 1}, "search": {1, 2}, "read": {1, 2}, "history": {1, 1}, "delete": {2, 2}, "rollback": {3, 3}, "rebase": {2, 2}, "import": {1, 2}, "add": {2, 3}, "install-service": {1, 1}, "invite": {0, 3}}
 	bounds, ok := arities[cmd]
 	if !ok || len(a) < bounds[0] || len(a) > bounds[1] {
 		return nil, syntax("invalid command or argument count: " + cmd)
@@ -331,7 +350,11 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 	case "edit":
 		return c.edit(ctx, a[0])
 	case "publish":
-		return c.publishDraft(ctx, a[0])
+		v, e := c.publishDraft(ctx, a[0])
+		if e != nil {
+			return nil, e
+		}
+		return published{Version: v, Local: c.syncAfterChange(ctx)}, nil
 	case "validate":
 		d, _, e := c.validated(a[0])
 		return d, e
@@ -391,10 +414,16 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		return p, saveJSON(c.file("config.json"), c, true)
 	case "list", "search":
 		var m Manifest
-		if cmd == "list" && len(a) > 0 {
-			if a[0] != "--remote" {
-				return nil, syntax("list accepts --remote")
-			}
+		flag := ""
+		if cmd == "list" && len(a) == 1 {
+			flag = a[0]
+		} else if cmd == "search" && len(a) == 2 {
+			flag = a[1]
+		}
+		if flag != "" && flag != "--remote" {
+			return nil, syntax(cmd + " accepts --remote")
+		}
+		if flag != "" {
 			m, e = c.remote(ctx)
 		} else {
 			m, e = c.local()
@@ -443,6 +472,9 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		b, e := c.call(ctx, method, path, nil, base, 32<<20)
 		if e != nil {
 			return nil, e
+		}
+		if method != "GET" {
+			c.syncAfterChange(ctx)
 		}
 		return json.RawMessage(b), nil
 	}

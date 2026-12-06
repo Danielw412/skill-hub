@@ -156,6 +156,16 @@ func fingerprint(dir string, skipOwner bool) (string, error) {
 	err := writeTree(h, dir, skipOwner, nil)
 	return fmt.Sprintf("%x", h.Sum(nil)), err
 }
+
+// transient reports interpreter caches and OS clutter that appear when scripts run or a
+// folder is browsed. They are never part of a skill: packing and copy fingerprints skip them.
+func transient(d fs.DirEntry) bool {
+	n := d.Name()
+	if d.IsDir() {
+		return n == "__pycache__"
+	}
+	return strings.HasSuffix(n, ".pyc") || n == ".DS_Store" || strings.EqualFold(n, "Thumbs.db") || strings.EqualFold(n, "desktop.ini")
+}
 func writeTree(out io.Writer, dir string, skipOwner bool, executable map[string]bool) error {
 	if err := safeDirs(dir, false); err != nil {
 		return err
@@ -168,6 +178,12 @@ func writeTree(out io.Writer, dir string, skipOwner bool, executable map[string]
 			return e
 		}
 		if p == dir {
+			return nil
+		}
+		if transient(d) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		rel, e := filepath.Rel(dir, p)

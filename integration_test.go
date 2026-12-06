@@ -279,8 +279,24 @@ func TestManagementCLI(t *testing.T) {
 	require(t, !exists(filepath.Join(root, "alpha")), "draft leaked")
 	invoke(0, "edit", "alpha")
 	invoke(0, "validate", "alpha")
-	var v Version
+	// Running a script while testing leaves caches behind; they must not be published.
+	check(t, os.MkdirAll(filepath.Join(d.Path, "scripts", "__pycache__"), 0700))
+	check(t, os.WriteFile(filepath.Join(d.Path, "scripts", "__pycache__", "x.cpython-312.pyc"), []byte("junk"), 0600))
+	check(t, os.WriteFile(filepath.Join(d.Path, ".DS_Store"), []byte("junk"), 0600))
+	var v published
 	check(t, json.Unmarshal(invoke(0, "publish", "alpha"), &v))
+	// publish installs on this machine immediately, without waiting for a daemon.
+	require(t, v.Local == "yes" && exists(filepath.Join(root, "alpha", "SKILL.md")), "publish did not install locally: "+v.Local)
+	require(t, !exists(filepath.Join(root, "alpha", "scripts", "__pycache__")) && !exists(filepath.Join(root, "alpha", ".DS_Store")), "transient files were published")
+	var reopened draft
+	check(t, json.Unmarshal(invoke(0, "edit", "alpha"), &reopened))
+	require(t, reopened.Unpublished != nil && !*reopened.Unpublished, "fresh draft reported as changed")
+	check(t, os.WriteFile(filepath.Join(d.Path, "notes.md"), []byte("local work"), 0600))
+	check(t, json.Unmarshal(invoke(0, "edit", "alpha"), &reopened))
+	require(t, reopened.Unpublished != nil && *reopened.Unpublished, "local work not detected")
+	check(t, os.Remove(filepath.Join(d.Path, "notes.md")))
+	invoke(0, "search", "teaching", "--remote")
+	invoke(2, "search", "teaching", "--bogus")
 	invoke(0, "sync")
 	invoke(0, "status")
 	invoke(0, "doctor")

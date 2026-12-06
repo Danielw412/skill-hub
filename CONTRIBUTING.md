@@ -41,7 +41,7 @@ The integration tests in `integration_test.go` start real registries and daemons
 | `config.go` | Configuration, tokens and provider path resolution |
 | `files.go` | Atomic writes, locks and safe directory checks |
 | `platform_*.go`, `service_*.go` | OS-specific links, renames, locks and startup integration |
-| `builtin/skill-creator/` | The bundled skill, embedded into the binary |
+| `builtin/skill-creator/` | The bundled skill (Apache-2.0, adapted from OpenAI's skill-creator). The whole directory is embedded in the binary. Registries refresh an unmodified copy automatically, so edits here reach users on upgrade. |
 
 See [docs/architecture.md](docs/architecture.md) for how the pieces fit together.
 
