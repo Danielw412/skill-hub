@@ -44,7 +44,7 @@ setup [--port N] [--url URL] [--no-tailscale] [--no-service]
                                  Set up this machine as the registry and print invites
 invite [--read|--write] [--url URL]
                                  Print invites (one-line install commands) for new machines
-join [INVITE] [--no-service]     Connect this machine using an invite (reads stdin if omitted)
+join [INVITE] [--no-service]     Connect using an invite (else $SKILLHUB_INVITE, else stdin)
 update [--check]                 Install the latest release and restart services
 
 Manual setup and operation:

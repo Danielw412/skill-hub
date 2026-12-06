@@ -27,7 +27,15 @@ func TestInviteRoundTrip(t *testing.T) {
 		_, e = decodeInvite(encodeInvite(bad))
 		require(t, e != nil, fmt.Sprintf("accepted bad invite %+v", bad))
 	}
-	for _, s := range []string{"", "hello", "skh1_!!!", "skh1_" + strings.Repeat("A", 5000)} {
+	// Encoding noise from shells and terminals is ignored.
+	code := encodeInvite(v)
+	utf16 := "\ufeff" + strings.Join(strings.Split(code, ""), "\x00")
+	for _, noisy := range []string{utf16, code[:20] + "\r\n" + code[20:], "\xef\xbb\xbf" + code} {
+		got, e = decodeInvite(noisy)
+		check(t, e)
+		require(t, got == v, "noisy invite decoded differently")
+	}
+	for _, s := range []string{"", "hello", "skh1_", "skh1_" + strings.Repeat("A", 5000)} {
 		_, e = decodeInvite(s)
 		require(t, e != nil, "accepted malformed invite "+s)
 	}
@@ -38,7 +46,7 @@ func isolateProviders(t *testing.T) string {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
-	for _, k := range []string{"CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "SKILLHUB_READ_TOKEN", "SKILLHUB_WRITE_TOKEN"} {
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "SKILLHUB_READ_TOKEN", "SKILLHUB_WRITE_TOKEN", "SKILLHUB_INVITE"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

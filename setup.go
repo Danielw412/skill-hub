@@ -68,7 +68,17 @@ func encodeInvite(v invite) string {
 }
 func decodeInvite(s string) (invite, error) {
 	var v invite
-	s = strings.TrimSpace(s)
+	if len(s) > 16384 {
+		return v, fail(400, "invite too long")
+	}
+	// Keep only the invite alphabet. This tolerates line wraps from copy and paste,
+	// byte-order marks and UTF-16 NULs that some shells add when piping text.
+	s = strings.Map(func(r rune) rune {
+		if r == '_' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return -1
+	}, s)
 	if !strings.HasPrefix(s, invitePrefix) || len(s) > 4096 {
 		return v, fail(400, "not a SkillHub invite (expected skh1_...); run `skillhub invite` on the registry host")
 	}
@@ -245,6 +255,9 @@ func join(ctx context.Context, home string, a []string, stdin io.Reader) (any, e
 		default:
 			return nil, syntax("join [INVITE] [--no-service]")
 		}
+	}
+	if code == "" {
+		code = os.Getenv("SKILLHUB_INVITE")
 	}
 	if code == "" {
 		if f, ok := stdin.(*os.File); ok {

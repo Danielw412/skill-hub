@@ -100,7 +100,7 @@ case "${1:-}" in
 esac
 
 if [ -n "$invite" ]; then
-  printf '%s\n' "$invite" | "$bin" join $no_service
+  SKILLHUB_INVITE=$invite "$bin" join $no_service
 else
   say "Next: run 'skillhub setup' on the registry host, or 'skillhub join' with an invite."
 fi

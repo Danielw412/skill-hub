@@ -83,10 +83,14 @@
         $secure = Read-Host 'Paste your SkillHub invite (Enter to skip)' -AsSecureString
         $invite = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
     }
-    Remove-Item Env:SKILLHUB_INVITE -ErrorAction SilentlyContinue
     if ($invite) {
-        $invite | & $exe join @noService
-        if ($LASTEXITCODE -ne 0) { throw "skillhub join failed (exit $LASTEXITCODE)" }
+        # Pass the invite through the environment: piping text into a native program
+        # is unreliable in Windows PowerShell 5.1, and arguments are visible to other processes.
+        $env:SKILLHUB_INVITE = $invite
+        & $exe join @noService
+        $code = $LASTEXITCODE
+        Remove-Item Env:SKILLHUB_INVITE -ErrorAction SilentlyContinue
+        if ($code -ne 0) { throw "skillhub join failed (exit $code)" }
     } else {
         Write-Host "Next: run 'skillhub join' with an invite from your registry host ('skillhub invite')."
     }
