@@ -1,159 +1,143 @@
 # SkillHub
 
-SkillHub distributes complete Agent Skills from one private registry to your Linux and Windows machines. Each machine runs one small daemon. Publish a staged change once and connected machines install it through their providers’ existing discovery directories.
+[![Test and build](https://github.com/Danielw412/skill-hub/actions/workflows/test.yml/badge.svg)](https://github.com/Danielw412/skill-hub/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-The same executable runs the server, daemon and CLI. The registry uses ordinary files. The daemon uses one Server-Sent Events subscription and keeps its last good local cache offline.
+**Create a skill once, publish it once and use it everywhere.**
 
-## This server
+SkillHub is a small, self-hosted registry and sync daemon for [Agent Skills](https://agentskills.io/specification). Run the registry on one always-on machine. Each Linux or Windows machine runs a client daemon, which installs published skills into the directories that Codex, Claude Code, Antigravity CLI and OpenCode already scan. The skills appear in each provider's existing skill list without per-skill setup or changes to the provider.
 
-The Linux user services `skillhub-serve` and `skillhub-daemon` run under Daniel’s account on `latitude7370`. The registry listens on `127.0.0.1:8731`. Its tailnet URL is **https://latitude7370.tail789481.ts.net:8731**. The executable is installed at `~/.local/bin/skillhub` and its private state is under `~/.config/skillhub`.
+```
+             publish                               SSE "revision N"
+  you / agent ───────▶  skillhub serve  ─────────────────────────────▶  skillhub daemon (each machine)
+                        (registry, one host)  ◀── GET manifest/archive ──   │
+                                                                          ├─▶ ~/.agents/skills/<name>         (Codex)
+                                                                          ├─▶ ~/.claude/skills/<name>         (Claude Code)
+                                                                          ├─▶ ~/.gemini/config/skills/<name>  (Antigravity CLI)
+                                                                          └─▶ ~/.config/opencode/skills/<name> (OpenCode)
+```
 
-Run `skillhub status` for local state and `skillhub doctor` to check the server and provider entries. The first registry revision contains the bundled `skill-creator`. On a configured machine, ask your agent:
+## Features
 
-> $skill-creator Create a skill that summarizes meeting notes.
+- **One static executable.** The same binary is the registry server, the client daemon and the CLI. It needs no Docker, database, Node.js, Python or runtime Git.
+- **Push-based sync.** Each daemon keeps one Server-Sent Events connection open and downloads only changed skills. It reconciles against the full manifest whenever it reconnects. It does not poll.
+- **Works offline.** Installed skills stay in a local content-addressed cache. A failed sync or an offline server never removes them.
+- **Safe provider integration.** SkillHub uses per-skill symlinks on Linux and directory junctions on Windows, with a copy fallback. An ownership ledger ensures it changes only entries it created. It leaves your existing skills alone.
+- **Versioned and conflict-safe.** Every change is an immutable revision. Writes need a version precondition, so concurrent edits are rejected rather than lost. History, rollback and deletion are built in.
+- **Agent-friendly CLI.** Every command can run noninteractively, emit JSON and return a meaningful exit code. The bundled `skill-creator` skill teaches agents to author and publish skills.
+- **Lightweight.** In a measured idle sample, the registry and one daemon used about 17 MiB of combined RSS and no measurable CPU. Keepalives used about 36 bytes per minute. See [the verification record](docs/verification.md).
 
-The creator stages the directory, validates it and explicitly publishes the result. A draft-only request stays local. If your picker has two skills named `skill-creator`, select the one whose description mentions SkillHub. The universal invocation is **“Run `skillhub read skill-creator` and follow it to create a skill that summarizes meeting notes.”**
+## Quick start
 
-## Install another machine
+You need one always-on machine for the registry. Clients need a private route to it. The documentation uses [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), but any HTTPS reverse proxy on a private network works.
 
-1. Copy the release executable for the machine’s OS and architecture to a permanent location on its PATH. Rename it to `skillhub` on Linux or `skillhub.exe` on Windows. Check its SHA-256 against `dist/SHA256SUMS`. A compiled executable needs no language runtime.
-2. Connect the machine to the tailnet. Provision the read token for a receiving machine, or the write token for a machine authorized to publish. The write token also permits reading. Transfer just the needed value from the server’s private `tokens.json` through your usual secret channel.
-3. Initialize the client, sync it, and enable user startup. Run these commands as the user who runs the provider.
+### 1. Install the binary
 
-Linux, with the token already supplied in `SKILLHUB_READ_TOKEN` or `SKILLHUB_WRITE_TOKEN`:
+Download the executable for your platform from [Releases](https://github.com/Danielw412/skill-hub/releases) or [build it from source](#build-from-source). Put it on your `PATH` as `skillhub` (Linux) or `skillhub.exe` (Windows).
+
+### 2. Start the registry (Linux)
 
 ```sh
-skillhub init https://latitude7370.tail789481.ts.net:8731
+skillhub init --server               # creates config and random read/write tokens
+skillhub install-service serve       # systemd user unit for the registry
+skillhub install-service daemon      # this machine is also a client
+tailscale serve --bg --https=8731 http://127.0.0.1:8731
+```
+
+The registry listens only on `127.0.0.1:8731`, and Tailscale provides private HTTPS. The tokens are in `~/.config/skillhub/tokens.json`. Give clients the `read` token if they only receive skills, or the `write` token if they may also publish.
+
+### 3. Connect a client
+
+**Linux**
+
+```sh
+export SKILLHUB_WRITE_TOKEN='<token>'   # or SKILLHUB_READ_TOKEN
+skillhub init https://<server>.<tailnet>.ts.net:8731
+unset SKILLHUB_WRITE_TOKEN
 skillhub sync
 skillhub install-service daemon
 skillhub doctor
 ```
 
-Windows PowerShell, with a read token provisioned as a private file:
+**Windows (PowerShell, as your normal user)**
 
 ```powershell
-$env:SKILLHUB_READ_TOKEN = (Get-Content -Raw "$env:USERPROFILE\skillhub-read-token.txt").Trim()
-skillhub init https://latitude7370.tail789481.ts.net:8731
-Remove-Item Env:SKILLHUB_READ_TOKEN
+$env:SKILLHUB_WRITE_TOKEN = "<token>"   # or SKILLHUB_READ_TOKEN
+skillhub init https://<server>.<tailnet>.ts.net:8731
+Remove-Item Env:SKILLHUB_WRITE_TOKEN
 skillhub sync
 skillhub install-service daemon
 Start-Process skillhub -ArgumentList daemon -WindowStyle Hidden
 skillhub doctor
 ```
 
-`init` saves supplied credentials in the user’s private SkillHub home. Linux uses mode 0600. On Windows use the user profile with its private ACL. The Windows startup entry is per-user under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` and takes effect at sign-in. The example also starts the daemon immediately. On Linux, `install-service` enables **and starts** a systemd user unit. On a headless server enable user lingering if the service must run after logout.
+`init` stores the token in your private SkillHub home. You can then clear the environment variable. The [deployment guide](docs/deployment.md) explains each step and also covers upgrades, backups, token rotation and uninstalling.
 
-## Authoring and management
+### 4. Create a skill
+
+Ask any configured agent:
+
+> $skill-creator Create a skill that summarizes meeting notes into decisions and action items.
+
+The agent stages, validates and publishes the skill. Every connected machine installs it within moments. You can also create one manually:
 
 ```sh
 skillhub create meeting-notes "Summarize meeting notes into decisions and action items."
-# Edit SKILL.md and add any scripts, references or assets in the printed directory.
+# edit SKILL.md and add scripts/, references/ or assets/ in the printed directory
 skillhub validate meeting-notes
 skillhub publish meeting-notes
-skillhub list --remote
-skillhub history meeting-notes
 ```
 
-`edit NAME` returns an existing staging directory or checks out the current registry version into a new one. Publishing keeps the draft and advances its base revision. To discard a draft, move its entire `staging/NAME` parent to a backup location and run `edit` again. Work in staging when authoring. Provider entries point to installed content.
+Drafts stay local until you run `publish`.
 
-| Command | Use |
+## Supported providers
+
+| Provider | Default skills directory |
 | --- | --- |
-| `list`, `search QUERY`, `read NAME` | Look up installed skills offline. Plain-text read prints the resource directory and instructions. |
-| `read NAME REV`, `history NAME` | Inspect an immutable published version or its history online. |
-| `delete NAME CURRENT_REV` | Publish a tombstone. Clients remove owned installations. |
-| `rollback NAME REV CURRENT_REV` | Republish the selected historical archive at a new revision, including after deletion. |
-| `import DIRECTORY` | Stage an existing skill whose directory name matches its frontmatter. |
-| `import HTTPS_GIT_URL [SUBDIR]` | Stage a skill from the default branch of a public HTTPS repository. |
-| `add KIND SKILLS_PATH [--copy]` | Register another provider instance or discovery directory. Run `sync` to apply now. |
-| `sync`, `status`, `doctor` | Reconcile now, inspect the cache, or diagnose connectivity and ownership. |
-| `rebase NAME CURRENT_REV` | Record the current base **after** reconciling a stale draft. |
-| `help` | Print the full noninteractive command reference. |
+| Codex | `~/.agents/skills` |
+| Claude Code | `$CLAUDE_CONFIG_DIR/skills` or `~/.claude/skills` |
+| Antigravity CLI | `~/.gemini/config/skills` |
+| OpenCode | `$OPENCODE_CONFIG_DIR/skills`, `$XDG_CONFIG_HOME/opencode/skills` or `~/.config/opencode/skills` |
 
-Use `--json` for machine output and `--home DIR` or `SKILLHUB_HOME` for a separate instance. Successful JSON commands write their result to stdout. Errors go to stderr. Exit codes are 0 for success, 1 for operational failure, 2 for usage or an invalid request, 3 for authentication or permission, 4 for conflicts or failed health checks, and 5 for an absent registry or cached skill. Long-running daemons log connection failures to stderr.
+Custom configuration directories, multiple instances of one provider, containers and arbitrary extra paths are supported. The [providers guide](docs/providers.md) covers refresh behavior and T3 Code. An agent without native discovery can run `skillhub list`, `skillhub search` and `skillhub read`.
 
-A publication uses the draft’s recorded base revision. A new draft uses zero. After a conflict, use `history` and `read NAME REV`, merge the changes in staging, then `rebase`, `validate` and `publish`. A tombstone keeps its revision, so recreating a deleted name also requires acknowledging its current base. A read-only client can stage work and validate it locally.
+## Documentation
 
-The optional Git import command uses an installed Git executable, a shallow temporary clone and `git archive`. It reads a tree without a checkout, interactive authentication, hooks or submodule initialization. Normal serving, synchronization, authoring and history work without Git. For a private repository, import its existing local skill subdirectory. Import applies Git’s archive attributes and preserves bundled ordinary files. Review the draft before publishing.
+| Document | Contents |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Components, on-disk layout, sync protocol and design tradeoffs |
+| [Deployment](docs/deployment.md) | Server, Linux and Windows clients, Tailscale, upgrades, backup and uninstall |
+| [CLI reference](docs/cli.md) | Every command, JSON output, exit codes and the authoring workflow |
+| [Providers](docs/providers.md) | Discovery paths, custom instances, containers and refresh behavior |
+| [HTTP API](docs/api.md) | Endpoints, authentication, preconditions and the event stream |
+| [Security](SECURITY.md) | Threat model, safeguards and vulnerability reporting |
+| [Verification](docs/verification.md) | Acceptance tests, live checks and the idle resource measurement |
 
-## Providers and T3 Code
+## Build from source
 
-| Provider | Default personal skills directory | Discovery and refresh |
-| --- | --- | --- |
-| Codex | `~/.agents/skills` | Supports directory symlinks and detects changes automatically. Refresh the skills list or start a new session if a change is missing. A custom `CODEX_HOME` can coexist with this user-wide path. |
-| Claude Code | `$CLAUDE_CONFIG_DIR/skills` or `~/.claude/skills` | Supports symlinked personal skill folders. Current interactive releases watch an existing skills directory. Bare mode and previously loaded conversation content have different refresh behavior. |
-| Antigravity CLI | `~/.gemini/config/skills` | Converts skills to slash commands. Use `/skills reload` or a new conversation after adding a skill. |
-| OpenCode | `$OPENCODE_CONFIG_DIR/skills`, otherwise `$XDG_CONFIG_HOME/opencode/skills` or `~/.config/opencode/skills` | Also searches Claude and shared Agent Skills paths. A project skill can take precedence. Reopen the provider workspace if its list is stale. Live refresh across all releases is unverified. |
-
-The discovery paths were checked against the providers’ docs and Vercel’s installer. The reference installer also uses per-skill links and a copy fallback. [Codex skills](https://developers.openai.com/codex/skills/) · [Claude Code skills](https://code.claude.com/docs/en/skills) · [Antigravity skills](https://antigravity.google/docs/skills) · [OpenCode skills](https://opencode.ai/docs/skills/) · [Vercel provider definitions](https://github.com/vercel-labs/skills/blob/71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862/src/agents/definitions.ts) · [Vercel installer](https://github.com/vercel-labs/skills/blob/71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862/src/agents/installer.ts)
-
-T3 Code 0.1.14’s installed picker uses provider snapshots scoped to environment, instance and workspace. It filters enabled, user-invocable entries and deduplicates names. Its client recognizes `/reload-skills` and `/reload-plugins` as refresh triggers. Support for a command still depends on the selected provider. Refresh the provider or open a fresh session if the picker remains stale. SkillHub does not restart agent sessions. The standalone `list`, `search` and `read` commands work in any provider with shell access.
-
-### Multiple instances and containers
-
-Keep one daemon per machine account and point it at all discovery roots used by that account’s provider instances. `config.json` supports repeating the same kind, explicit final paths and instance-specific config directories. For example, this providers array covers two Claude instances and a container export:
-
-```json
-[
-  {"kind":"codex"},
-  {"kind":"claude"},
-  {"kind":"claude","config_dir":"~/claude-work"},
-  {"kind":"antigravity"},
-  {"kind":"opencode"},
-  {"kind":"container","path":"~/skillhub-container-skills","copy":true}
-]
-```
-
-`config_dir` gets a `skills` child. `path` is the final discovery directory. Both accept absolute paths, `~/` and `$VARIABLE` or `${VARIABLE}` on both platforms. For an isolated Codex instance that reads `$CODEX_HOME/skills`, set `config_dir` to that actual home. For an isolated Antigravity data root, point `path` at its actual `config/skills`. Environment variables must be available to the **daemon**. Literal absolute paths are reliable for services. Configured roots must be distinct and outside SkillHub’s private home. If a root or ancestor is itself a symlink or reparse point, configure its resolved physical path. The individual managed skill entries may be links.
-
-For a container, bind the copy-mode export read-only at the container provider’s skills path. Alternatively bind the host provider directory and the **cache/objects directory only** at the same absolute paths visible in its symlinks. With a host-side daemon, a container needs no registry token. To use the authoring CLI inside a container, give its CLI a separate private client home and credentials appropriate to its permissions.
-
-Run `sync` after changing provider configuration. Removing a root from the array and syncing retires its managed entries. Existing unrelated skills, altered copies and mismatched links produce conflicts and remain available for inspection.
-
-## Set up another registry
+Requires Go 1.22 or newer.
 
 ```sh
-skillhub init --server
-skillhub install-service serve
-skillhub install-service daemon
-tailscale serve --bg --https=8731 http://127.0.0.1:8731
-```
-
-Use an unused Tailscale HTTPS port on the target machine. The tailnet needs HTTPS certificates enabled and ACLs or grants permitting clients to reach the port. The server binds only to a loopback IP. Change `listen` and the local client’s `url` together in `config.json` when changing the backend port. Remote clients require HTTPS. [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve)
-
-The default home is `$XDG_CONFIG_HOME/skillhub` or `~/.config/skillhub` on Linux and `%AppData%\skillhub` on Windows. Back up `registry/` and `tokens.json` privately. Stop the registry during a filesystem backup or use a consistent snapshot. Keep staging directories to preserve unpublished work. The server retains immutable archive blobs and version history indefinitely. To rotate credentials, replace the appropriate random token in the private file, restart the registry and update authorized clients. A server restart closes old SSE connections.
-
-## Protocol and safety
-
-- The compact on-disk registry is a JSON catalog of versions. Its latest record per name forms the manifest, including deletion tombstones. A single process lock prevents two servers from using the same directory, and a mutex serializes commits. Each commit writes the immutable SHA-256-addressed tar.gz blob first, then atomically replaces the catalog before waking subscribers.
-- An SSE subscription starts with the current revision. The server captures its revision and change notification channel under the same lock. A client fetches the manifest **after** subscribing, reconciles every head, and checks new events against the revision just installed. A reconnect always reconciles. Jittered exponential backoff ranges from about half a second to one minute. Heartbeats occur every 30 seconds.
-- Downloads go into a bounded buffer and must match the manifest’s size and SHA-256. Extraction occurs in a fresh directory. The cache manifest advances only after all required objects are present. A failed transfer leaves the previous installation usable. The daemon installs a canonical tree per live content hash. Linux uses per-skill symlinks and Windows attempts directory junctions. The copy fallback records a random ownership marker and a content fingerprint.
-- A persistent ownership ledger journals provider replacements. Each rename refuses to clobber an occupied destination. Recovery completes or restores an interrupted move on the next reconciliation. Copied content is checked before replacement or deletion. There can be a brief interval between the two directory renames. Open files on Windows can defer an update until the next sync.
-- Portable archives allow ordinary files and directories, with at most 1,024 entries including directories, 8 MiB compressed, 32 MiB file content, and 1 MiB for `SKILL.md`. YAML frontmatter is capped at 64 KiB. Paths reject traversal, links, special files, reserved Windows names, case collisions and Git internals. Ownership and set-ID bits are discarded. Script execute permission is retained on Linux, and Windows drafts preserve executable flags from an imported or published archive.
-- A read bearer token can retrieve the manifest, history, archives and events. A write token can also publish, delete and roll back. Every mutation requires a quoted base revision. Only two uploads are processed concurrently. The sync process treats skill content as data and never runs its scripts. Publishers and agents that subsequently invoke a skill are separate trust decisions.
-
-| API | Result |
-| --- | --- |
-| `GET /v1/manifest`, `GET /v1/events` | Current heads or a persistent revision stream |
-| `GET /v1/skills/NAME`, `GET /v1/skills/NAME/versions/REV` | Current or historical tar.gz archive |
-| `GET /v1/skills/NAME/history` | Ordered version records |
-| `PUT /v1/skills/NAME` | Publish a complete tar.gz whose root contains `SKILL.md` |
-| `DELETE /v1/skills/NAME` | Publish a deletion |
-| `POST /v1/skills/NAME/rollback/REV` | Publish a new head referencing that old archive |
-
-Send `Authorization: Bearer …`. Send `If-Match: "0"` for a new name or `If-Match: "REV"` for an existing name, including tombstones. The revision is per skill’s last change, drawn from the registry-wide increasing sequence. Stale writes return 412, missing preconditions 428. The seeded creator can be revised and rolled back. Its deletion is protected. [Agent Skills specification](https://agentskills.io/specification)
-
-## Build and verify
-
-From a checkout with Go 1.22 or newer:
-
-```sh
+git clone https://github.com/Danielw412/skill-hub.git
+cd skill-hub
 go test -race ./...
-go vet ./...
-sh scripts/release.sh
-(cd dist && sha256sum -c SHA256SUMS)
+go build -o skillhub .            # current platform
+sh scripts/release.sh             # Linux and Windows on amd64 and arm64, into dist/
 ```
 
-The release script produces four CGO-disabled executables for Linux and Windows on AMD64 and ARM64. The checked-in CI workflow runs native tests on Linux and Windows and assembles downloadable build artifacts. The two direct Go dependencies handle YAML and OS-specific file operations.
+There are two direct dependencies. `golang.org/x/sys` handles file locking, no-replace renames, Windows junctions and startup entries. `gopkg.in/yaml.v3` parses skill frontmatter.
 
-See the [verification record](docs/verification.md) for the measured idle load, acceptance tests, runtime checks and remaining platform coverage.
+## Status and limitations
 
+SkillHub is a personal infrastructure tool. It is not designed as a multi-tenant service. Known gaps:
+
+- The Linux build is tested end to end. Windows binaries are cross-compiled, and CI runs the test suite on Windows. Junction behavior and logon startup have not yet been checked on a physical Windows machine.
+- Access uses two shared tokens, one for reading and one for writing. Revoking a single device requires rotating the token for its role.
+- The registry keeps every version forever and rewrites a compact JSON catalog on each commit. This is suitable for personal or small-team scale.
+- Antigravity CLI resolves the installed path correctly. Its interactive slash-command picker has not been confirmed in automated tests.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
+
+## License
+
+[MIT](LICENSE)

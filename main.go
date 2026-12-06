@@ -21,6 +21,9 @@ import (
 
 const gitTimeout = 3 * time.Minute
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 type limitWriter struct {
 	remaining int64
 	w         io.Writer
@@ -55,6 +58,7 @@ history NAME                     List versions including deletions
 delete NAME CURRENT_REV          Delete using a version precondition
 rollback NAME REV CURRENT_REV    Publish a previous version as a new revision
 install-service daemon|serve     Install automatic user startup
+version                          Print the build version
 help                             Show this reference`
 
 func syntax(s string) error { return fail(400, s+" (see skillhub help)") }
@@ -240,6 +244,9 @@ func (c Config) doctor(ctx context.Context) (any, error) {
 func run(ctx context.Context, home string, args []string) (any, error) {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		return usage, nil
+	}
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		return version, nil
 	}
 	cmd, a := args[0], args[1:]
 	if cmd == "init" {

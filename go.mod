@@ -1,4 +1,4 @@
-module skillhub
+module github.com/Danielw412/skill-hub
 
 go 1.22
 

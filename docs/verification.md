@@ -1,6 +1,6 @@
 # Verification record
 
-Verified on `latitude7370`, Linux AMD64, December 5, 2026 (America/New_York). The installed release uses Go 1.26.10 with CGO disabled. This checkout builds the server, daemon and CLI into each release binary.
+Verified on a Linux AMD64 host on December 5, 2026, with a release built by Go 1.26.10 with CGO disabled. Each release binary contains the server, daemon and CLI.
 
 ## Synchronization and CLI
 
