@@ -4,6 +4,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 ### Added
 
 - One-command installers (`install.sh`, `install.ps1`) published with each release. They verify the download's checksum and set up the machine.
@@ -25,3 +27,6 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Provider integration for Codex, Claude Code, Antigravity CLI and OpenCode, using symlinks, Windows junctions or copies, plus an ownership ledger and journaled replacement.
 - Noninteractive CLI with JSON output and stable exit codes. It includes staging, validation, publishing, local and Git import, search, read, history, rollback, sync, status, doctor and service installation.
 - Bundled provider-agnostic `skill-creator` skill.
+
+[Unreleased]: https://github.com/Danielw412/skill-hub/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Danielw412/skill-hub/releases/tag/v0.1.0
