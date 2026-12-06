@@ -4,6 +4,17 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-06
+
+### Fixed
+
+- Windows installer aborted on fresh machines under Windows PowerShell 5.1, which treats native stderr output as a terminating error.
+- Windows PowerShell 5.1 mangled invites piped to `skillhub join`. `join` now reads `SKILLHUB_INVITE`, and invite parsing ignores encoding noise and line breaks.
+
+### Added
+
+- CI runs both installers end to end, including under Windows PowerShell 5.1. It covers join, junctions, daemon start and the upgrade path.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -28,5 +39,6 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Noninteractive CLI with JSON output and stable exit codes. It includes staging, validation, publishing, local and Git import, search, read, history, rollback, sync, status, doctor and service installation.
 - Bundled provider-agnostic `skill-creator` skill.
 
-[Unreleased]: https://github.com/Danielw412/skill-hub/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Danielw412/skill-hub/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Danielw412/skill-hub/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Danielw412/skill-hub/releases/tag/v0.1.0
