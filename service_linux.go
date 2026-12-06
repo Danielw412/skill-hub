@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 )
@@ -34,4 +35,36 @@ func installService(c Config, bin, mode string) (any, error) {
 		}
 	}
 	return p, nil
+}
+
+// restartServices restarts the systemd user units that exist so they pick up a new binary.
+func restartServices(home, exe string) ([]string, error) {
+	h, e := os.UserConfigDir()
+	if e != nil {
+		return nil, e
+	}
+	var done []string
+	for _, mode := range []string{"serve", "daemon"} {
+		unit := "skillhub-" + mode + ".service"
+		if !exists(filepath.Join(h, "systemd", "user", unit)) {
+			continue
+		}
+		if out, e := exec.Command("systemctl", "--user", "try-restart", unit).CombinedOutput(); e != nil {
+			return done, fmt.Errorf("restart %s: %s", unit, strings.TrimSpace(string(out)))
+		}
+		done = append(done, unit)
+	}
+	return done, nil
+}
+
+// lingerNote enables lingering so user services survive logout, or explains how to.
+func lingerNote() string {
+	u, e := user.Current()
+	if e != nil || exists(filepath.Join("/var/lib/systemd/linger", u.Username)) {
+		return ""
+	}
+	if exec.Command("loginctl", "enable-linger", u.Username).Run() == nil {
+		return ""
+	}
+	return "run `sudo loginctl enable-linger " + u.Username + "` so the registry keeps running after you log out"
 }

@@ -6,6 +6,12 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- One-command installers (`install.sh`, `install.ps1`) published with each release. They verify the download's checksum and set up the machine.
+- `skillhub setup`: makes this machine the registry host in one step, with tokens, services, Tailscale Serve, lingering and printed invites.
+- Invites (`skh1_…`) and `skillhub invite`: carry the registry URL and one token in a single string.
+- `skillhub join`: connects a machine with an invite, after testing it, and runs configure, sync and service installation in one step.
+- `skillhub update`: verified self-update from GitHub Releases, followed by a service restart.
+- On Windows, `install-service daemon` now also starts the daemon immediately.
 - MIT license, public documentation (architecture, deployment, CLI, providers, API, security) and contribution guide.
 - `skillhub version` command. Release builds embed the version from the Git tag.
 - Tag-triggered release workflow that publishes binaries and checksums.

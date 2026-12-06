@@ -23,6 +23,16 @@ jobs:
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go test -race ./...
+      - name: Lint installer (Linux)
+        if: runner.os == 'Linux'
+        run: shellcheck scripts/install.sh scripts/release.sh
+      - name: Parse installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/scripts/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }
   build:
     runs-on: ubuntu-latest
     steps:

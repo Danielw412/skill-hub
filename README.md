@@ -19,6 +19,7 @@ SkillHub is a small, self-hosted registry and sync daemon for [Agent Skills](htt
 
 ## Features
 
+- **One-command setup.** One command sets up the registry host and prints a join command for every other machine. `skillhub update` upgrades from GitHub Releases.
 - **One static executable.** The same binary is the registry server, the client daemon and the CLI. It needs no Docker, database, Node.js, Python or runtime Git.
 - **Push-based sync.** Each daemon keeps one Server-Sent Events connection open and downloads only changed skills. It reconciles against the full manifest whenever it reconnects. It does not poll.
 - **Works offline.** Installed skills stay in a local content-addressed cache. A failed sync or an offline server never removes them.
@@ -29,57 +30,43 @@ SkillHub is a small, self-hosted registry and sync daemon for [Agent Skills](htt
 
 ## Quick start
 
-You need one always-on machine for the registry. Clients need a private route to it. The documentation uses [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), but any HTTPS reverse proxy on a private network works.
+You need one always-on Linux machine for the registry and a private network to reach it. Setup automates [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve) if it is installed. Any HTTPS reverse proxy also works.
 
-### 1. Install the binary
-
-Download the executable for your platform from [Releases](https://github.com/Danielw412/skill-hub/releases) or [build it from source](#build-from-source). Put it on your `PATH` as `skillhub` (Linux) or `skillhub.exe` (Windows).
-
-### 2. Start the registry (Linux)
+### 1. Registry host: one command
 
 ```sh
-skillhub init --server               # creates config and random read/write tokens
-skillhub install-service serve       # systemd user unit for the registry
-skillhub install-service daemon      # this machine is also a client
-tailscale serve --bg --https=8731 http://127.0.0.1:8731
+curl -fsSL https://github.com/Danielw412/skill-hub/releases/latest/download/install.sh | sh -s -- --server
 ```
 
-The registry listens only on `127.0.0.1:8731`, and Tailscale provides private HTTPS. The tokens are in `~/.config/skillhub/tokens.json`. Give clients the `read` token if they only receive skills, or the `write` token if they may also publish.
+This command:
 
-### 3. Connect a client
+- Downloads and verifies the release binary.
+- Creates random access tokens.
+- Starts the registry and a local sync daemon as systemd user services.
+- Publishes the registry on your tailnet over HTTPS.
+- Prints a one-line join command for each other machine.
 
-**Linux**
-
-```sh
-export SKILLHUB_WRITE_TOKEN='<token>'   # or SKILLHUB_READ_TOKEN
-skillhub init https://<server>.<tailnet>.ts.net:8731
-unset SKILLHUB_WRITE_TOKEN
-skillhub sync
-skillhub install-service daemon
-skillhub doctor
+```text
+Connect a machine that can also create and publish skills:
+  Linux:    curl -fsSL …/install.sh | sh -s -- skh1_eyJ1cmwi…
+  Windows:  $env:SKILLHUB_INVITE='skh1_eyJ1cmwi…'; irm …/install.ps1 | iex
 ```
 
-**Windows (PowerShell, as your normal user)**
+Run `skillhub invite` at any time to show them again.
 
-```powershell
-$env:SKILLHUB_WRITE_TOKEN = "<token>"   # or SKILLHUB_READ_TOKEN
-skillhub init https://<server>.<tailnet>.ts.net:8731
-Remove-Item Env:SKILLHUB_WRITE_TOKEN
-skillhub sync
-skillhub install-service daemon
-Start-Process skillhub -ArgumentList daemon -WindowStyle Hidden
-skillhub doctor
-```
+### 2. Every other machine: paste the printed command
 
-`init` stores the token in your private SkillHub home. You can then clear the environment variable. The [deployment guide](docs/deployment.md) explains each step and also covers upgrades, backups, token rotation and uninstalling.
+On Linux, paste the printed `curl` line. On Windows, paste the printed PowerShell line into a normal (non-administrator) PowerShell window.
 
-### 4. Create a skill
+The command installs SkillHub, connects it to your registry and installs your skills into every provider. It also starts background sync, which restarts automatically at login. The *invite* (`skh1_…`) holds the registry address and an access token. Treat it like a password. To keep it out of shell history, run the installer without it, and it prompts for the invite instead.
+
+### 3. Create a skill
 
 Ask any configured agent:
 
 > $skill-creator Create a skill that summarizes meeting notes into decisions and action items.
 
-The agent stages, validates and publishes the skill. Every connected machine installs it within moments. You can also create one manually:
+The agent stages, validates and publishes the skill. Every connected machine installs it within moments. You can also do it by hand:
 
 ```sh
 skillhub create meeting-notes "Summarize meeting notes into decisions and action items."
@@ -89,6 +76,16 @@ skillhub publish meeting-notes
 ```
 
 Drafts stay local until you run `publish`.
+
+### Updating
+
+```sh
+skillhub update
+```
+
+This downloads the latest release, verifies its checksum, replaces the binary and restarts the services. Re-running the install command does the same.
+
+For manual installation, a non-Tailscale proxy, backups and uninstalling, see the [deployment guide](docs/deployment.md).
 
 ## Supported providers
 

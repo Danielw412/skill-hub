@@ -36,6 +36,8 @@ The integration tests in `integration_test.go` start real registries and daemons
 | `providers.go` | Provider entries, ownership ledger and journaled replacement |
 | `archive.go` | tar.gz packing and unpacking, path safety and frontmatter validation |
 | `stage.go` | Drafts: `create`, `edit`, `import`, `validate` and `publish` |
+| `setup.go` | Onboarding: `setup`, `invite`, `join` and self-`update` from GitHub Releases |
+| `scripts/install.sh`, `scripts/install.ps1` | Release installers (attached to every GitHub release) |
 | `config.go` | Configuration, tokens and provider path resolution |
 | `files.go` | Atomic writes, locks and safe directory checks |
 | `platform_*.go`, `service_*.go` | OS-specific links, renames, locks and startup integration |

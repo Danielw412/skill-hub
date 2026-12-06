@@ -39,6 +39,15 @@ func (l *limitWriter) Write(b []byte) (int, error) {
 
 const usage = `skillhub [--home DIR] [--json] COMMAND [ARGS]
 
+Quick setup:
+setup [--port N] [--url URL] [--no-tailscale] [--no-service]
+                                 Set up this machine as the registry and print invites
+invite [--read|--write] [--url URL]
+                                 Print invites (one-line install commands) for new machines
+join [INVITE] [--no-service]     Connect this machine using an invite (reads stdin if omitted)
+update [--check]                 Install the latest release and restart services
+
+Manual setup and operation:
 init [--server] [URL]            Initialize private configuration and credentials
 serve                            Run the authoritative registry
 daemon                           Subscribe and synchronize continuously
@@ -189,7 +198,7 @@ func (c Config) status() (map[string]any, error) {
 	if e == nil {
 		unlock()
 	}
-	return map[string]any{"home": c.Home, "server": c.URL, "revision": m.Revision, "last_sync": s, "providers": roots, "daemon_running": e != nil}, nil
+	return map[string]any{"version": version, "home": c.Home, "server": c.URL, "revision": m.Revision, "last_sync": s, "providers": roots, "daemon_running": e != nil}, nil
 }
 func (c Config) doctor(ctx context.Context) (any, error) {
 	s, e := c.status()
@@ -249,6 +258,14 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		return version, nil
 	}
 	cmd, a := args[0], args[1:]
+	switch cmd {
+	case "setup":
+		return setup(ctx, home, a)
+	case "join":
+		return join(ctx, home, a, os.Stdin)
+	case "update":
+		return selfUpdate(ctx, home, a)
+	}
 	if cmd == "init" {
 		raw := "http://127.0.0.1:8731"
 		server := false
@@ -263,7 +280,7 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 				return nil, syntax("init [--server] [URL]")
 			}
 		}
-		_, e := initConfig(home, raw, server)
+		_, e := initConfig(home, raw, server, nil)
 		return home, e
 	}
 	c, e := loadConfig(home)
@@ -271,7 +288,7 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		return nil, fmt.Errorf("load config (run init first): %w", e)
 	}
 	// Validate arity and names before constructing filesystem or API paths.
-	arities := map[string][2]int{"serve": {0, 0}, "daemon": {0, 0}, "sync": {0, 0}, "status": {0, 0}, "doctor": {0, 0}, "create": {2, 2}, "edit": {1, 1}, "publish": {1, 1}, "validate": {1, 1}, "list": {0, 1}, "search": {1, 1}, "read": {1, 2}, "history": {1, 1}, "delete": {2, 2}, "rollback": {3, 3}, "rebase": {2, 2}, "import": {1, 2}, "add": {2, 3}, "install-service": {1, 1}}
+	arities := map[string][2]int{"serve": {0, 0}, "daemon": {0, 0}, "sync": {0, 0}, "status": {0, 0}, "doctor": {0, 0}, "create": {2, 2}, "edit": {1, 1}, "publish": {1, 1}, "validate": {1, 1}, "list": {0, 1}, "search": {1, 1}, "read": {1, 2}, "history": {1, 1}, "delete": {2, 2}, "rollback": {3, 3}, "rebase": {2, 2}, "import": {1, 2}, "add": {2, 3}, "install-service": {1, 1}, "invite": {0, 3}}
 	bounds, ok := arities[cmd]
 	if !ok || len(a) < bounds[0] || len(a) > bounds[1] {
 		return nil, syntax("invalid command or argument count: " + cmd)
@@ -307,6 +324,8 @@ func run(ctx context.Context, home string, args []string) (any, error) {
 		return c.doctor(ctx)
 	case "install-service":
 		return service(c, a[0])
+	case "invite":
+		return inviteCmd(c, a)
 	case "create":
 		return c.create(a[0], a[1])
 	case "edit":
@@ -482,6 +501,10 @@ func cli(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return 0
 	}
 	if !jsonMode {
+		if t, ok := v.(interface{ Text() string }); ok {
+			fmt.Fprint(out, t.Text())
+			return 0
+		}
 		switch t := v.(type) {
 		case string:
 			fmt.Fprintln(out, t)

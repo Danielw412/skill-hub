@@ -22,6 +22,15 @@ No command prompts for input, so every command is safe to run from scripts and a
 | 4 | Conflict: stale revision, provider conflict or failed health check |
 | 5 | Not found (skill, revision or cached copy) |
 
+## Quick setup
+
+| Command | Description |
+| --- | --- |
+| `setup [--port N] [--url URL] [--no-tailscale] [--no-service]` | Make this machine the registry host. Creates tokens, installs and starts the `serve` and `daemon` services, publishes the port with `tailscale serve` (unless `--no-tailscale`), records the public URL and prints invites. Safe to rerun. |
+| `invite [--read\|--write] [--url URL]` | Print invites and one-line install commands for new machines. `--url` sets and saves the public URL. |
+| `join [INVITE] [--no-service]` | Connect this machine with an invite. If `INVITE` is omitted, reads it from stdin. Tests the invite first, then configures, syncs and installs the daemon service. Rerunning with a new invite for the same registry replaces the token. |
+| `update [--check]` | Install the latest GitHub release after verifying its SHA-256 and running it once, then restart services. `--check` only reports. |
+
 ## Setup and services
 
 | Command | Description |
@@ -30,7 +39,7 @@ No command prompts for input, so every command is safe to run from scripts and a
 | `init --server [URL]` | Same, but also generates fresh read and write tokens for a registry. |
 | `serve` | Run the registry in the foreground. |
 | `daemon` | Run the sync daemon in the foreground. Only one daemon runs per home. |
-| `install-service serve\|daemon` | Linux: create, enable and start a systemd user unit. Windows: add a per-user startup entry. Refuses to overwrite a different existing entry. |
+| `install-service serve\|daemon` | Linux: create, enable and start a systemd user unit. Windows: add a per-user startup entry and start the daemon now. Refuses to overwrite a different existing entry. |
 | `add KIND PATH [--copy]` | Add a provider skills directory to `config.json`. `KIND` is a label such as `claude` or `container`. Run `sync` afterwards to apply. |
 | `version` | Print the build version. |
 | `help` | Print the command summary. |

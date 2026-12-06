@@ -1,19 +1,83 @@
 # Deployment
 
-This guide sets up one registry and any number of Linux and Windows clients. It uses Tailscale for private HTTPS. Any private network with a TLS-terminating reverse proxy works the same way.
+This guide sets up one registry and any number of Linux and Windows clients. The [quick setup](#quick-setup) needs one command per machine. The [manual setup](#manual-setup) explains each step and covers proxies other than Tailscale.
 
-- [1. Get the binary](#1-get-the-binary)
-- [2. Registry host](#2-registry-host)
-- [3. Linux client](#3-linux-client)
-- [4. Windows client](#4-windows-client)
-- [5. Verify end to end](#5-verify-end-to-end)
+- [Quick setup](#quick-setup)
+- [What the installers do](#what-the-installers-do)
+- [Manual setup](#manual-setup)
+- [Verify end to end](#verify-end-to-end)
 - [Upgrading](#upgrading)
 - [Backup and restore](#backup-and-restore)
 - [Rotating tokens](#rotating-tokens)
 - [Uninstalling](#uninstalling)
 - [Troubleshooting](#troubleshooting)
 
-## 1. Get the binary
+## Quick setup
+
+**Registry host.** Use an always-on Linux machine with [Tailscale](https://tailscale.com/download) connected and [HTTPS certificates enabled](https://tailscale.com/kb/1153/enabling-https) for the tailnet.
+
+```sh
+curl -fsSL https://github.com/Danielw412/skill-hub/releases/latest/download/install.sh | sh -s -- --server
+```
+
+It ends by printing two invites with ready-made install commands. One is **read-only**, for machines that only receive skills. The other is **publisher**, for machines that may also create and publish skills.
+
+**Linux client.** Paste the printed command:
+
+```sh
+curl -fsSL https://github.com/Danielw412/skill-hub/releases/latest/download/install.sh | sh -s -- skh1_…
+```
+
+**Windows client.** Open a normal (non-administrator) PowerShell window and paste the printed command:
+
+```powershell
+$env:SKILLHUB_INVITE='skh1_…'; irm https://github.com/Danielw412/skill-hub/releases/latest/download/install.ps1 | iex
+```
+
+That is all. To keep the invite out of shell history, leave it off, and the installer asks for it without echoing it. You can show the invites again on the registry host with `skillhub invite`, or `skillhub invite --read` or `--write` for one role.
+
+An **invite** (`skh1_…`) is the registry's HTTPS address plus one access token, base64-encoded. It is a credential, not a one-time code: anyone holding it can connect. Share it only over a private channel. To revoke invites, [rotate the token](#rotating-tokens).
+
+### Installer options
+
+Set these environment variables before running either installer:
+
+| Variable | Effect |
+| --- | --- |
+| `SKILLHUB_VERSION=v0.2.0` | Install a specific release instead of the latest |
+| `SKILLHUB_INSTALL_DIR=…` | Install somewhere other than `~/.local/bin` or `%LOCALAPPDATA%\Programs\skillhub` |
+| `SKILLHUB_NO_SERVICE=1` | Skip background services, for containers or testing |
+| `SKILLHUB_REPO=owner/name` | Install from a fork's releases |
+
+On the registry host, `--server` passes any further arguments to `skillhub setup`. For example, `sh -s -- --server --port 9000` uses another port.
+
+## What the installers do
+
+Both installers download the binary for your architecture from the GitHub release, check it against the release's `SHA256SUMS` and install it. Nothing else is downloaded.
+
+On the **registry host**, `skillhub setup` then runs these steps, and it is safe to run again:
+
+1. Creates `~/.config/skillhub` with a configuration and two random 256-bit tokens in `tokens.json` (mode 0600). The `read` token can download skills and subscribe to events. The `write` token can also publish, delete and roll back.
+2. Installs and starts the systemd user units `skillhub-serve` and `skillhub-daemon`, and enables lingering so they keep running after you log out.
+3. Runs `tailscale serve --bg --https=8731 http://127.0.0.1:8731` and records `https://<machine>.<tailnet>.ts.net:8731` as the public URL. The registry itself listens only on loopback.
+4. Prints the invites.
+
+If `tailscale serve` is not permitted for your user, setup prints the exact command to run once with `sudo`. Alternatively, run `sudo tailscale set --operator=$USER` once and then rerun setup.
+
+On a **client**, `skillhub join` runs these steps:
+
+1. Tests the invite against the registry and saves nothing if it fails.
+2. Writes the configuration with the four [default providers](providers.md), and stores the token privately.
+3. Downloads and installs every skill.
+4. Starts background sync. Linux uses a systemd user unit. Windows uses a per-user startup entry, and the daemon also starts immediately.
+
+Joining a machine that is already connected to the same registry just replaces its token. For example, you can upgrade a read-only machine to publisher this way. Joining a *different* registry is refused unless you pass `--home DIR`.
+
+## Manual setup
+
+Use these steps to see or control every step, or to use a reverse proxy instead of Tailscale.
+
+### 1. Get the binary
 
 Download the release asset for each machine from [Releases](https://github.com/Danielw412/skill-hub/releases):
 
@@ -24,119 +88,52 @@ Download the release asset for each machine from [Releases](https://github.com/D
 | Windows x86-64 | `skillhub-windows-amd64.exe` |
 | Windows on ARM (Snapdragon) | `skillhub-windows-arm64.exe` |
 
-Check the download against `SHA256SUMS`:
+Verify it with `sha256sum -c --ignore-missing SHA256SUMS` on Linux or `Get-FileHash` on Windows. Then install it in a permanent location on your `PATH` as `skillhub` or `skillhub.exe`. Service entries record that absolute path.
+
+### 2. Registry host
 
 ```sh
-sha256sum -c --ignore-missing SHA256SUMS                       # Linux
+skillhub setup --no-tailscale                       # tokens + services, no network exposure
+skillhub invite --url https://skills.example.internal  # once your proxy serves it
 ```
 
-```powershell
-(Get-FileHash .\skillhub-windows-amd64.exe -Algorithm SHA256).Hash   # compare with SHA256SUMS
-```
+Put any HTTPS reverse proxy (Caddy, nginx and so on) in front of `127.0.0.1:8731`. The proxy must not buffer `GET /v1/events`, because it is a long-lived Server-Sent Events stream. Its idle timeout must be longer than the 30-second keepalive. For nginx, set `proxy_buffering off;` and `proxy_read_timeout 120s;`. Clients refuse plain HTTP to any host other than localhost.
 
-Install the binary in a permanent location on your `PATH`. The service entries record its absolute path.
-
-```sh
-install -m 0755 skillhub-linux-amd64 ~/.local/bin/skillhub
-```
-
-```powershell
-$dir = "$env:LOCALAPPDATA\Programs\skillhub"
-New-Item -ItemType Directory -Force $dir | Out-Null
-Move-Item .\skillhub-windows-amd64.exe "$dir\skillhub.exe"
-# Add $dir to your user PATH (Settings → System → About → Advanced system settings → Environment Variables)
-```
-
-## 2. Registry host
-
-Choose a Linux machine that is always on. It does not need to be powerful: the registry idles at about 9 MiB RSS.
+You can also skip `setup` entirely:
 
 ```sh
 skillhub init --server
-```
-
-This creates `~/.config/skillhub/config.json` and `~/.config/skillhub/tokens.json` (mode 0600). The tokens file holds two random 256-bit tokens:
-
-- **`read`** downloads the manifest, archives and history, and subscribes to events.
-- **`write`** grants all read permissions plus publishing, deleting and rolling back.
-
-Start the registry and a local daemon as systemd user services:
-
-```sh
 skillhub install-service serve
 skillhub install-service daemon
-loginctl enable-linger "$USER"     # keep user services running when you are logged out
-```
-
-`install-service` writes `~/.config/systemd/user/skillhub-<mode>.service`, then enables and starts it. Check it with `systemctl --user status skillhub-serve` and `journalctl --user -u skillhub-serve`.
-
-The registry binds only to the loopback address `127.0.0.1:8731` and refuses any non-loopback `listen` value. Publish it to your tailnet with Tailscale Serve:
-
-```sh
+loginctl enable-linger "$USER"
 tailscale serve --bg --https=8731 http://127.0.0.1:8731
-tailscale serve status
+skillhub invite --url https://<machine>.<tailnet>.ts.net:8731
 ```
 
-Requirements and notes:
+### 3. Clients
 
-- [Enable HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for the tailnet.
-- Make sure your ACLs or grants let client devices reach that port.
-- Pick any free HTTPS port. A dedicated port leaves existing Serve routes untouched.
-- The client URL is `https://<machine>.<tailnet>.ts.net:<port>`.
-- To change the backend port, edit `listen` and the local client's `url` together in `config.json`, then restart both services.
-
-Check the endpoint from another tailnet device. An unauthenticated request should be rejected:
+With a downloaded binary, `skillhub join` does everything the installer does after downloading:
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' https://<machine>.<tailnet>.ts.net:8731/v1/manifest   # 401
+skillhub join                     # paste the invite when prompted (read from stdin)
 ```
 
-### Without Tailscale
-
-Put any HTTPS reverse proxy (Caddy, nginx and so on) in front of `127.0.0.1:8731`. The proxy must not buffer `GET /v1/events`, because it is a long-lived Server-Sent Events stream. Its idle timeout should be longer than 30 seconds, which is the keepalive interval. In nginx, set `proxy_buffering off;` and `proxy_read_timeout 120s;` for that location. Clients reject plain HTTP to any host other than localhost.
-
-## 3. Linux client
-
-Run these commands as the user who runs your AI providers:
+Without an invite, supply the token through the environment:
 
 ```sh
-export SKILLHUB_WRITE_TOKEN='<write token>'   # or SKILLHUB_READ_TOKEN for receive-only
+export SKILLHUB_WRITE_TOKEN='<token>'   # or SKILLHUB_READ_TOKEN
 skillhub init https://<machine>.<tailnet>.ts.net:8731
 unset SKILLHUB_WRITE_TOKEN
 skillhub sync
 skillhub install-service daemon
-skillhub doctor
 ```
 
-`init` copies the token from the environment into a private `tokens.json`. Avoid typing the token where shell history records it: read it from a file or a password manager. `sync` installs the current skills immediately. `install-service daemon` keeps them current from then on. `doctor` should report `"problems": null` and matching local and server revisions.
+### Platform notes
 
-## 4. Windows client
+- **Linux.** Configuration lives in `~/.config/skillhub/`. Services are systemd user units in `~/.config/systemd/user/`. Check them with `systemctl --user status skillhub-daemon` and `journalctl --user -u skillhub-daemon`.
+- **Windows.** Configuration lives in `%AppData%\skillhub\`, which your profile's ACL protects. Automatic startup is the value `SkillHub-daemon` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which needs no administrator rights. Skills are exposed through directory junctions, which need neither administrator rights nor Developer Mode. Inspect one with `Get-Item -Force "$env:USERPROFILE\.agents\skills\skill-creator" | Select-Object LinkType, Target`. Junctions work only on local NTFS volumes, so register a provider directory on a network share with `--copy`.
 
-Open PowerShell **as your normal user**, not as Administrator, because the provider directories belong to your profile.
-
-```powershell
-$env:SKILLHUB_WRITE_TOKEN = (Get-Content -Raw "$env:USERPROFILE\skillhub-token.txt").Trim()
-skillhub init https://<machine>.<tailnet>.ts.net:8731
-Remove-Item Env:SKILLHUB_WRITE_TOKEN
-Remove-Item "$env:USERPROFILE\skillhub-token.txt"
-skillhub sync
-skillhub install-service daemon
-Start-Process skillhub -ArgumentList daemon -WindowStyle Hidden
-skillhub doctor
-```
-
-- Configuration is stored in `%AppData%\skillhub\`, which your user profile's ACL protects.
-- `install-service daemon` adds the value `SkillHub-daemon` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The daemon therefore starts at every sign-in without administrator rights. `Start-Process` starts it now, without signing out.
-- Skills are exposed through **directory junctions**, which need no administrator rights or Developer Mode. Check one:
-
-  ```powershell
-  Get-Item -Force "$env:USERPROFILE\.agents\skills\skill-creator" | Select-Object LinkType, Target
-  # LinkType: Junction
-  ```
-
-- Junctions work only on local NTFS volumes. For a provider directory on a network share, register it with `--copy`. See [providers](providers.md).
-
-## 5. Verify end to end
+## Verify end to end
 
 1. Run `skillhub status` on two machines. Each should report `"daemon_running": true`.
 2. Publish a test skill on machine A:
@@ -163,26 +160,13 @@ To test reconnect behavior, disconnect machine B from the network, publish or de
 
 ## Upgrading
 
-Releases keep the on-disk formats compatible. To upgrade, replace the binary and restart the services.
-
-**Linux**
-
 ```sh
-install -m 0755 skillhub-linux-amd64 ~/.local/bin/.skillhub.new
-mv -f ~/.local/bin/.skillhub.new ~/.local/bin/skillhub
-systemctl --user restart skillhub-daemon      # and skillhub-serve on the registry host
-skillhub version
+skillhub update            # or: skillhub update --check
 ```
 
-**Windows**
+`update` asks GitHub for the latest release. It downloads the asset for this platform and checks it against the release's `SHA256SUMS`. It also runs the new binary once to confirm that it works. Only then does it replace the installed executable. Afterwards it restarts the services: the systemd units on Linux, or the background daemon on Windows. Re-running the install command does the same.
 
-```powershell
-Get-Process skillhub -ErrorAction SilentlyContinue | Stop-Process
-Copy-Item .\skillhub-windows-amd64.exe "$env:LOCALAPPDATA\Programs\skillhub\skillhub.exe" -Force
-Start-Process skillhub -ArgumentList daemon -WindowStyle Hidden
-```
-
-Clients and the registry may run different versions while you upgrade. The `/v1` API is stable.
+Clients and the registry can run different versions during an upgrade. The `/v1` API and the on-disk formats remain compatible.
 
 ## Backup and restore
 
@@ -198,7 +182,7 @@ Stop `skillhub-serve` while you copy, or use a filesystem snapshot, so the catal
 1. On the registry host, generate a new value. Run `openssl rand -hex 32`, or any random string of 32 or more characters that differs from the other token.
 2. Replace `read` or `write` in `tokens.json`, keeping mode 0600.
 3. `systemctl --user restart skillhub-serve`. Existing streams disconnect.
-4. On each authorized client, update the same field in its `tokens.json`. A client cannot sync until it is updated, but its installed skills keep working.
+4. Run `skillhub invite` to get new invites. On each machine you still trust, run `skillhub join` and paste the new invite. Old invites stop working. Until a client is updated it cannot sync, but its installed skills keep working.
 
 ## Uninstalling
 
@@ -220,6 +204,8 @@ On the registry host, also disable `skillhub-serve` and remove its Serve route w
 | `missing credential` | `tokens.json` is missing or lacks the needed role. A read-only client cannot publish. |
 | `restrict permissions on … to 0600` | Run `chmod 600 ~/.config/skillhub/tokens.json`. |
 | HTTP 401 or 403 | The wrong token, or a read token used for a write. |
+| `cannot use this invite` | The registry is unreachable from this machine (check `tailscale status` and that the registry host is up), or the invite's token has been rotated. |
+| `tailscale serve` failed during setup | Run `sudo tailscale set --operator=$USER` once, then `skillhub setup` again. |
 | `provider conflicts` / `unmanaged or edited entry` | Something other than SkillHub owns `<root>/<name>`. SkillHub leaves it alone. Rename or remove it yourself if you want the managed version. |
 | `unsafe directory` | The provider root or one of its parents is a symlink or junction. Configure the resolved physical path instead. |
 | `overlapping provider paths` | Two configured roots are nested, or one lies inside the SkillHub home. |

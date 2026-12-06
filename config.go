@@ -21,7 +21,12 @@ type Config struct {
 	URL       string     `json:"url"`
 	Providers []Provider `json:"providers"`
 	Listen    string     `json:"listen"`
-	Home      string     `json:"-"`
+	// PublicURL is the address other machines use to reach this registry.
+	// setup records it so that invite can embed it.
+	PublicURL string `json:"public_url,omitempty"`
+	Home      string `json:"-"`
+	// creds overrides tokens.json; join uses it to test an invite before saving anything.
+	creds *credentials
 }
 
 func configHome() (string, error) {
@@ -59,7 +64,9 @@ func (c Config) token(write bool) (string, error) {
 	}
 	p := c.file("tokens.json")
 	var k credentials
-	if exists(p) {
+	if c.creds != nil {
+		k = *c.creds
+	} else if exists(p) {
 		if e := private(p); e != nil {
 			return "", e
 		}
@@ -108,10 +115,15 @@ func loadConfig(home string) (Config, error) {
 	}
 	return c, validURL(c.URL)
 }
-func initConfig(home, raw string, server bool) (Config, error) {
+func initConfig(home, raw string, server bool, supplied *credentials) (Config, error) {
 	c := Config{Home: home, URL: strings.TrimSuffix(raw, "/"), Listen: "127.0.0.1:8731", Providers: []Provider{{Kind: "codex"}, {Kind: "claude"}, {Kind: "antigravity"}, {Kind: "opencode"}}}
 	if e := validURL(raw); e != nil {
 		return c, e
+	}
+	if u, _ := url.Parse(raw); server && u.Scheme == "http" && u.Port() != "" {
+		if ip := net.ParseIP(u.Hostname()); ip != nil && ip.IsLoopback() {
+			c.Listen = u.Host
+		}
 	}
 	unlock, e := locked(home, "init.lock", true)
 	if e != nil {
@@ -127,6 +139,8 @@ func initConfig(home, raw string, server bool) (Config, error) {
 		if e == nil {
 			k.Write, e = secret()
 		}
+	} else if supplied != nil {
+		k = *supplied
 	} else {
 		k = credentials{os.Getenv("SKILLHUB_READ_TOKEN"), os.Getenv("SKILLHUB_WRITE_TOKEN")}
 	}

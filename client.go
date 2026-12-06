@@ -265,6 +265,10 @@ func (c Config) daemon(ctx context.Context) error {
 		return e
 	}
 	defer unlock()
+	// Lets `skillhub update` restart a daemon that no service manager supervises.
+	if e = saveJSON(c.file("daemon.pid"), os.Getpid(), true); e != nil {
+		log.Printf("record daemon PID: %v", e)
+	}
 	delay := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()

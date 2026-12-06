@@ -24,6 +24,11 @@ SkillHub is designed to protect against:
 | Accidental script execution | Sync never executes skill content. Git import disables hooks, templates, prompts and system or global configuration, and never checks out a work tree. |
 | Credential leakage | Tokens are stored in `tokens.json` with mode 0600 on Linux and refused if group- or world-readable. On Windows they are kept in the user's profile. Tokens are never logged or included in error messages. Systemd units run with `UMask=0077` and `NoNewPrivileges`. |
 
+Onboarding and updates:
+
+- **Invites** (`skh1_…`) contain the registry URL and a long-lived token. They are not one-time codes. Anyone who sees an invite can connect with that role until the token is rotated. The installers accept invites on stdin or through a hidden prompt, so you can keep them out of shell history.
+- **`skillhub update` and the installers** trust the GitHub release of this repository. They verify each binary against the `SHA256SUMS` published in the same release, which detects corruption but not a compromised release. Pin a version with `SKILLHUB_VERSION`, or build from source, if that matters to you.
+
 Out of scope:
 
 - **A compromised write token or publishing machine.** Its holder can distribute arbitrary skills. Keep write tokens on machines you trust, give receive-only devices the read token, and review skills, especially their scripts, before publishing.
