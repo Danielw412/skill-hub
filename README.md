@@ -131,7 +131,7 @@ There are two direct dependencies. `golang.org/x/sys` handles file locking, no-r
 
 SkillHub is a personal infrastructure tool. It is not designed as a multi-tenant service. Known gaps:
 
-- The Linux build is tested end to end. Windows binaries are cross-compiled, and CI runs the test suite on Windows. Junction behavior and logon startup have not yet been checked on a physical Windows machine.
+- The Linux build has been tested end to end against real providers. CI runs the full suite, including junction and copy installation, on Windows. Logon startup and provider discovery have not yet been checked on a physical Windows machine.
 - Access uses two shared tokens, one for reading and one for writing. Revoking a single device requires rotating the token for its role.
 - The registry keeps every version forever and rewrites a compact JSON catalog on each commit. This is suitable for personal or small-team scale.
 - Antigravity CLI resolves the installed path correctly. Its interactive slash-command picker has not been confirmed in automated tests.
